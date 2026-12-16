@@ -277,41 +277,26 @@ def umeyama(src, dst):
     return s, R, t
 
 
-def dopasuj_mate(model_dir, obrazy_dir, log, uklad="mata"):
-    """Zwraca (s, R, t, raport) przeksztalcajace wspolrzedne COLMAP -> mm maty/naklejki, albo None."""
-    znane = set(M.UKLADY[uklad])
-    nazwa_ukl = "Mata" if uklad == "mata" else "Naklejka"
-    obrazy = wczytaj_model_txt(model_dir)
-    obs = {}  # (id, rog) -> [(P, uv)]
-    ile_zdjec = 0
-    for nazwa, dane in obrazy.items():
-        mk = wykryj_markery(os.path.join(obrazy_dir, nazwa), znane)
-        if mk:
-            ile_zdjec += 1
-        for mid, rogi in mk.items():
-            for k in range(4):
-                obs.setdefault((mid, k), []).append((dane["P"], rogi[k]))
-    log(f"{nazwa_ukl}: markery widoczne na {ile_zdjec} z {len(obrazy)} zdjec")
-    src, dst, klucze = [], [], []
+def _trianguluj_obserwacje(obs):
+    """obs: (id, rog) -> [(P, uv)]  ->  (id, rog) -> X (wsp. COLMAP)"""
+    wyn = {}
     for klucz, lista in obs.items():
         if len(lista) < 2:
             continue
         X, bl = trianguluj(lista)
-        # odrzuc najgorsze obserwacje i policz jeszcze raz
         if len(lista) >= 4 and bl.max() > 3.0:
             dobre = [o for o, b in zip(lista, bl) if b < max(3.0, 2.5 * np.median(bl))]
             if len(dobre) >= 2:
                 X, bl = trianguluj(dobre)
         if np.median(bl) > 5.0:
             continue
-        src.append(X)
-        dst.append(M.narozniki(uklad, klucz[0])[klucz[1]])
-        klucze.append(klucz)
-    markery = sorted({k[0] for k in klucze})
-    if len(src) < 4 or len(markery) < 1:
-        log(f"{nazwa_ukl}: za malo markerow - model bez skali (jednostki umowne)")
-        return None
-    src, dst = np.array(src), np.array(dst, float)
+        wyn[klucz] = X
+    return wyn
+
+
+def _dopasuj_odporne(src, dst, klucze):
+    """umeyama z odrzucaniem odstajacych punktow."""
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
     for _ in range(3):
         s, R, t = umeyama(src, dst)
         res = np.linalg.norm((s * (R @ src.T)).T + t - dst, axis=1)
@@ -322,17 +307,115 @@ def dopasuj_mate(model_dir, obrazy_dir, log, uklad="mata"):
         klucze = [k for k, o in zip(klucze, ok) if o]
     s, R, t = umeyama(src, dst)
     res = np.linalg.norm((s * (R @ src.T)).T + t - dst, axis=1)
+    return s, R, t, res, klucze
+
+
+def rozwiaz_kostke(X, bok=None, marker=None):
+    """X: (id, rog) -> punkt. Markery kostki moga byc na dowolnej scianie i w dowolnym obrocie.
+    Zwraca (src, dst, klucze, przypisanie) albo None."""
+    import itertools
+    bok = bok or M.KOSTKA_BOK
+    marker = marker or M.KOSTKA_MARKER
+    sciany = M.narozniki_kostki(bok, marker)
+    ids = sorted({k[0] for k in X if all((k[0], r) in X for r in range(4))})
+    if not ids:
+        return None
+    rogi = {i: np.array([X[(i, r)] for r in range(4)]) for i in ids}
+
+    def opis(p4, rozmiar=None):
+        c = p4.mean(0)
+        n = np.cross(p4[1] - p4[0], p4[3] - p4[0])      # od TL: w prawo x w dol -> do patrzacego
+        n = n / (np.linalg.norm(n) + 1e-12)
+        e = rozmiar if rozmiar is not None else np.mean(np.linalg.norm(np.roll(p4, -1, 0) - p4, axis=1))
+        return c, n, e
+    # zwrot normalnej: dla scian kostki wzor liczymy tak samo, wiec znak jest spojny
+    najl = None
+    for perm in itertools.permutations(range(5), len(ids)):
+        src, dst = [], []
+        for i, f in zip(ids, perm):
+            c, n, e = opis(rogi[i])
+            cd, nd, ed = opis(sciany[f], marker)
+            src += [c, c + n * e]
+            dst += [cd, cd + nd * ed]
+        if len(src) < 3:
+            continue
+        s, R, t = umeyama(np.array(src), np.array(dst))
+        res = np.linalg.norm((s * (R @ np.array(src).T)).T + t - np.array(dst), axis=1)
+        wynik = float(np.sqrt((res ** 2).mean()))
+        if najl is None or wynik < najl[0]:
+            najl = (wynik, perm, s, R, t)
+    if najl is None and len(ids) == 1:
+        # jeden marker: polozenie z jego 4 naroznikow (sciana nieznana - zakladamy gore kostki)
+        i = ids[0]
+        for f in range(5):
+            for r in range(4):
+                cel = np.roll(sciany[f], -r, 0)
+                s, R, t = umeyama(rogi[i], cel)
+                res = np.linalg.norm((s * (R @ rogi[i].T)).T + t - cel, axis=1)
+                wynik = float(np.sqrt((res ** 2).mean()))
+                if najl is None or wynik < najl[0] - 1e-6:
+                    najl = (wynik, (f,), s, R, t)
+    if najl is None:
+        return None
+    _, perm, s, R, t = najl
+    src, dst, klucze, przyp = [], [], [], {}
+    for i, f in zip(ids, perm):
+        p = (s * (R @ rogi[i].T)).T + t
+        best = min(range(4), key=lambda r: np.linalg.norm(p - np.roll(sciany[f], -r, 0), axis=1).sum())
+        cel = np.roll(sciany[f], -best, 0)
+        for k in range(4):
+            src.append(rogi[i][k]); dst.append(cel[k]); klucze.append((i, k))
+        przyp[i] = (f, best)
+    return src, dst, klucze, przyp
+
+
+def dopasuj_mate(model_dir, obrazy_dir, log, uklad="mata", bok_kostki=None):
+    """Zwraca (s, R, t, raport) przeksztalcajace wspolrzedne COLMAP -> mm ukladu markerow, albo None."""
+    nazwy = {"mata": "Mata", "naklejka": "Naklejka", "mala": "Mala naklejka", "kostka": "Kostka"}
+    nazwa_ukl = nazwy.get(uklad, uklad)
+    znane = M.ID_KOSTKI if uklad == "kostka" else set(M.UKLADY[uklad])
+    obrazy = wczytaj_model_txt(model_dir)
+    obs = {}
+    ile_zdjec = 0
+    for nazwa, dane in obrazy.items():
+        mk = wykryj_markery(os.path.join(obrazy_dir, nazwa), znane)
+        if mk:
+            ile_zdjec += 1
+        for mid, rogi in mk.items():
+            for k in range(4):
+                obs.setdefault((mid, k), []).append((dane["P"], rogi[k]))
+    if ile_zdjec == 0:
+        log(f"{nazwa_ukl}: nie widac na zdjeciach")
+        return None
+    log(f"{nazwa_ukl}: markery widoczne na {ile_zdjec} z {len(obrazy)} zdjec")
+    X = _trianguluj_obserwacje(obs)
+    if uklad == "kostka":
+        r = rozwiaz_kostke(X, bok_kostki)
+        if r is None:
+            log("Kostka: nie udalo sie odtworzyc polozenia markerow")
+            return None
+        src, dst, klucze, przyp = r
+        sc = ["gora", "+X", "-X", "+Y", "-Y"]
+        log("Kostka: " + ", ".join(f"id {i} -> sciana {sc[f]} (obrot {90 * o} st.)" for i, (f, o) in przyp.items()))
+    else:
+        klucze = [k for k in X]
+        src = [X[k] for k in klucze]
+        dst = [M.narozniki(uklad, k[0])[k[1]] for k in klucze]
     markery = sorted({k[0] for k in klucze})
-    raport = {"markery": markery, "punkty": int(len(src)),
+    if len(src) < 4:
+        log(f"{nazwa_ukl}: za malo markerow - model bez skali (jednostki umowne)")
+        return None
+    s, R, t, res, klucze = _dopasuj_odporne(src, dst, klucze)
+    markery = sorted({k[0] for k in klucze})
+    raport = {"uklad": uklad, "markery": markery, "punkty": int(len(res)),
               "blad_sredni_mm": float(np.sqrt((res ** 2).mean())), "skala": float(s)}
-    log(f"{nazwa_ukl}: markery {markery}, {len(src)} naroznikow, blad dopasowania {raport['blad_sredni_mm']:.2f} mm")
+    log(f"{nazwa_ukl}: markery {markery}, {len(res)} naroznikow, blad dopasowania {raport['blad_sredni_mm']:.2f} mm")
     if len(markery) < 2:
         log("Uwaga: widoczny tylko 1 marker - skala moze byc mniej dokladna")
-    # kamery musza byc nad mata (Z>0) - jesli nie, cos jest odwrotnie
     C = np.array([d["C"] for d in obrazy.values()])
     zc = (s * (R @ C.T)).T[:, 2] + t[2]
     if np.median(zc) < 0:
-        log("Uwaga: kamery wyszly pod mata - sprawdz wydruk maty")
+        log("Uwaga: kamery wyszly pod plaszczyzna markerow - sprawdz wydruk")
     return s, R, t, raport
 
 
@@ -542,7 +625,12 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
     if tryb == "mata":
         dop = dopasuj_mate(sp_dense, os.path.join(dense, "images"), log, "mata")
     else:
-        dop = dopasuj_mate(sp_dense, os.path.join(dense, "images"), log, "naklejka")
+        dop = None
+        for ukl in ("kostka", "mala", "naklejka"):
+            dop = dopasuj_mate(sp_dense, os.path.join(dense, "images"), log, ukl,
+                               bok_kostki=float(ustawienia.get("kostka_bok_mm", M.KOSTKA_BOK)))
+            if dop is not None:
+                break
         if dop is None:  # moze jednak lezal na macie
             dop2 = dopasuj_mate(sp_dense, os.path.join(dense, "images"), log, "mata")
             if dop2 is not None:
@@ -602,11 +690,14 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
             raise BladPotoku("Po przycieciu nic nie zostalo - celuj aparatem caly czas w skanowana czesc.")
         V, F = S.najwieksza_czesc(V, F, min_udzial=0.02)
         if dop:
-            log(f"Srodek skanu: {p.round(1).tolist()} mm od naklejki, promien {zasieg:.0f} mm. "
-                "Poczatek ukladu (0,0,0) = srodek naklejki, Z prostopadle do naklejki.")
+            ukl = dop[3]["uklad"]
+            pol, wys_wyc = M.WYCIECIE.get(ukl, (M.NAKLEJKA_BOK / 2 + 4.0, 4.0))
+            log(f"Srodek skanu: {p.round(1).tolist()} mm od markerow, promien {zasieg:.0f} mm. Poczatek ukladu (0,0,0) = "
+                + ("srodek spodu kostki" if ukl == "kostka" else "srodek naklejki") + ", Z prostopadle do powierzchni.")
+            w_markerach = lambda W: (np.abs(W[:, 0]) < pol) & (np.abs(W[:, 1]) < pol) & (W[:, 2] < wys_wyc)
             # wersja z otoczeniem zostaje osobno, glowny wynik = to, co wystaje ponad powierzchnie naklejki
             # dokladna plaszczyzna powierzchni wokol naklejki (papier bywa lekko wygiety)
-            pl = S.plaszczyzna_podloza(V, np.abs(V[:, 2]) < 4.0)
+            pl = S.plaszczyzna_podloza(V, (np.abs(V[:, 2]) < 4.0) & ~w_markerach(V))
             sigma = 0.3
             if pl is not None and abs(pl[0][2]) > 0.98 and abs(pl[1]) < 4.0:
                 V, _ = S.obroc_na_plaszczyzne(V, pl[0], pl[1])
@@ -615,14 +706,12 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
                     f"{pl[1]:+.2f} mm, szum powierzchni {sigma:.2f} mm")
             S.zapisz_stl(os.path.join(zadanie_dir, "wynik_otoczenie.stl"), V, F)
             z_ciecie = float(ustawienia.get("odciecie_mm", max(0.6, 3.0 * sigma)))
-            pol = M.NAKLEJKA_BOK / 2 + 4.0
-            naklejka = (np.abs(V[:, 0]) < pol) & (np.abs(V[:, 1]) < pol) & (V[:, 2] < 4.0)
-            Vb, Fb = S.przytnij(V, F, (V[:, 2] > z_ciecie) & ~naklejka)
+            Vb, Fb = S.przytnij(V, F, (V[:, 2] > z_ciecie) & ~w_markerach(V))
             if len(Fb) > 500:
                 Vb, Fb = S.najwieksza_czesc(Vb, Fb, min_udzial=0.05)
                 V, F = Vb, Fb
                 raport["otoczenie"] = True
-                log(f"Bez tla: zostawiono to, co wystaje ponad {z_ciecie:.1f} mm nad powierzchnie, na ktorej lezy naklejka "
+                log(f"Bez tla: zostawiono to, co wystaje ponad {z_ciecie:.1f} mm nad powierzchnie, na ktorej leza markery "
                     "(pelny skan z otoczeniem: wynik_otoczenie.stl)")
             else:
                 log("Nic nie wystaje ponad powierzchnie naklejki - wynik zawiera otoczenie")

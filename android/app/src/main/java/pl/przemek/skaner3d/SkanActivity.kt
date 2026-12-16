@@ -302,10 +302,10 @@ class SkanActivity : AppCompatActivity(), SensorEventListener {
         tvPodpowiedz.text = when {
             zdjecie == null -> "Uruchamiam aparat..."
             !stabilny -> "Wolniej — trzymaj telefon stabilnie"
-            n == 0 -> if (skan.tryb == "miejsce") "Naklejka obok części? Celuj w część i powoli zmieniaj kąt"
+            n == 0 -> if (skan.tryb == "miejsce") "Kostka lub naklejka obok części? Celuj w część i powoli zmieniaj kąt"
                       else if (auto) "Skieruj aparat na przedmiot i powoli obchodź go dookoła" else "Naciśnij migawkę, żeby zrobić zdjęcie"
             skan.tryb == "miejsce" -> when {
-                n < 25 -> "Przesuwaj telefon łukiem: z lewej, z prawej, z góry i z dołu. Naklejka ma być często w kadrze"
+                n < 25 -> "Przesuwaj telefon łukiem: z lewej, z prawej, z góry i z dołu. Markery mają być często w kadrze"
                 n < 50 -> "Dobrze! Dorób ujęcia z bliska krawędzi i mocowań (zatrzaski, otwory)"
                 else -> "Wystarczy. Naciśnij Gotowe (wyślesz w domu przez Wi-Fi)"
             }

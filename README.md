@@ -15,16 +15,19 @@ Są dwa tryby (wybierasz w aplikacji):
 | **Na swoim miejscu (naklejka)**, domyślny | część zostaje zamontowana, np. w aucie | skan części z otoczeniem w promieniu ok. 15 cm; (0,0,0) = środek naklejki |
 | **Zdjęta, na macie A4** | część da się wyjąć i położyć na stole | sam przedmiot stojący na Z=0, bez stołu |
 
-## 1. Wydrukuj markery (element fizyczny)
+## 1. Markery (element fizyczny) - wybierz jedno
 
-**Naklejki** (`pc/naklejki_skaner3d_A4.pdf`): 6 kwadratów 6 × 6 cm na kartce.
-1. Drukuj w **skali 100%**. Czarny kwadrat markera ma mieć dokładnie **20 mm**, sprawdź linijką.
-2. Wytnij jedną naklejkę i przyklej ją taśmą **płasko** obok skanowanej części, na płaskiej powierzchni (może być na kawałku tektury). Na jeden skan używaj **jednej** naklejki.
-3. Naklejka nie może się ruszać ani wyginać w trakcie skanu.
+**Kostka 25 mm (najdokładniejsza)**: `pc/kostka_skaner3d_25mm.stl`
+1. Wydrukuj z **jasnego** filamentu (biały/szary), bez podpór, spodem do stołu.
+2. Z `pc/naklejki_skaner3d_A4.pdf` (część B) wytnij jeden komplet 5 naklejek 20×20 mm (id 30–34) i wklej w ramki na 5 ścianach (bez spodu).
+   **Dowolna naklejka na dowolną ścianę i w dowolnym obrocie** – program sam to rozpozna.
+3. Postaw kostkę obok skanowanej części. Środek spodu kostki = punkt (0,0,0) w Fusion.
+4. Jeśli suwmiarka pokaże inny bok niż 25,0 mm, wpisz go w `konfig`/ustawieniach jako `kostka_bok_mm`.
 
-**Mata A4** (`pc/mata_skaner3d_A4.pdf`) jest do części zdjętych i położonych na stole. Sprawdź linijką odcinek 50 mm.
+**Mała naklejka 30×30 mm**: `pc/naklejki_skaner3d_A4.pdf` (część A) – jedna na skan, płasko obok części.
 
-Markery dają prawdziwą skalę w mm. Bez nich model też powstanie, ale w Fusion trzeba go przeskalować według jednego zmierzonego wymiaru.
+Drukuj PDF w **skali 100%** i sprawdź linijką: marker małej naklejki = 11 mm, marker kostki = 16 mm.
+Stara duża naklejka 60×60 i mata A4 nadal działają.
 
 ## 2. Komputer (Windows 11 albo Linux)
 

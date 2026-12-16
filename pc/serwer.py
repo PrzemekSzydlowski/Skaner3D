@@ -297,6 +297,15 @@ def naklejka_pdf():
     return send_file(p)
 
 
+@app.get("/kostka.stl")
+def kostka_stl():
+    p = os.path.join(TU, "kostka_skaner3d_25mm.stl")
+    if not os.path.exists(p):
+        import generuj_mate
+        generuj_mate.generuj_kostke_stl(p)
+    return send_file(p, as_attachment=True, download_name="kostka_skaner3d_25mm.stl")
+
+
 @app.get("/mata.pdf")
 def mata_pdf():
     p = os.path.join(TU, "mata_skaner3d_A4.pdf")

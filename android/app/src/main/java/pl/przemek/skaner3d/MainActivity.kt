@@ -47,7 +47,7 @@ class MainActivity : AppCompatActivity() {
     private val KARTA = Color.rgb(24, 29, 32)
     private val SZARY = Color.rgb(140, 152, 158)
     private val TRYBY = listOf("miejsce", "mata")
-    private val TRYBY_OPIS = listOf("Na swoim miejscu, np. w aucie (naklejka)", "Zdjęta, leży na macie A4")
+    private val TRYBY_OPIS = listOf("Na swoim miejscu, np. w aucie (naklejka lub kostka)", "Zdjęta, leży na macie A4")
     private val JAKOSCI = listOf("szybka", "srednia", "wysoka")
     private val JAKOSCI_OPIS = listOf("Szybka (podgląd)", "Średnia (zalecana)", "Wysoka (wolno, detale)")
 
@@ -173,7 +173,7 @@ class MainActivity : AppCompatActivity() {
             otworzSkaner(s)
         }.apply { textSize = 18f; minimumHeight = dp(64) }, lp(18))
 
-        k.addView(tekst("Część w aucie: przyklej obok niej płasko JEDNĄ naklejkę z markerami (daje wymiary w mm) · " +
+        k.addView(tekst("Część w aucie: połóż obok niej kostkę z markerami albo przyklej płasko małą naklejkę (daje wymiary w mm) · " +
                 "celuj cały czas w część i obejdź ją z różnych stron i wysokości · dobre światło · " +
                 "błyszczące posyp talkiem · 40–120 zdjęć. Wi-Fi niepotrzebne w aucie — wyślesz w domu.", 12f, SZARY), lp(8))
 
