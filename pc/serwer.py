@@ -76,6 +76,7 @@ def pelny_stan(zid):
     zd = os.path.join(d, "zdjecia")
     s["liczba_zdjec"] = len(os.listdir(zd)) if os.path.isdir(zd) else 0
     s["ma_wynik"] = os.path.exists(os.path.join(d, "wynik.stl"))
+    s["ma_otoczenie"] = os.path.exists(os.path.join(d, "wynik_otoczenie.stl"))
     rp = os.path.join(d, "raport.json")
     if os.path.exists(rp):
         with open(rp, encoding="utf-8") as f:
@@ -249,16 +250,16 @@ def log(zid):
     return txt[-20000:], 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 
-@app.get("/api/zadania/<zid>/wynik.<ext>")
-def wynik(zid, ext):
-    if ext not in ("stl", "ply"):
+@app.get("/api/zadania/<zid>/<plik>.<ext>")
+def wynik(zid, plik, ext):
+    if plik not in ("wynik", "wynik_otoczenie") or ext not in ("stl", "ply"):
         abort(404)
-    p = os.path.join(katalog(zid), f"wynik.{ext}")
+    p = os.path.join(katalog(zid), f"{plik}.{ext}")
     if not os.path.exists(p):
         abort(404)
     nazwa = "".join(c if c.isalnum() or c in "-_ " else "_" for c in stan(zid).get("nazwa", "skan")).strip()
     return send_file(p, as_attachment=request.args.get("pobierz") == "1",
-                     download_name=f"{nazwa or 'skan'}.{ext}")
+                     download_name=f"{nazwa or 'skan'}{'_otoczenie' if plik != 'wynik' else ''}.{ext}")
 
 
 @app.get("/api/zadania/<zid>/miniatura/<int:n>")

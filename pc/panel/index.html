@@ -87,7 +87,7 @@ async function odswiez() {
         ${s.status==='blad' ? `<div class="blad">${s.blad||''}</div>`:''}
       </div>
       <div class="przyciski">
-        ${s.ma_wynik ? `<a class="btn glowny" href="/api/zadania/${s.id}/wynik.stl?pobierz=1">Pobierz STL</a><a class="btn" href="/podglad/${s.id}" target="_blank">Podgląd 3D</a>`:''}
+        ${s.ma_wynik ? `<a class="btn glowny" href="/api/zadania/${s.id}/wynik.stl?pobierz=1">Pobierz STL</a><a class="btn" href="/podglad/${s.id}" target="_blank">Podgląd 3D</a>${s.ma_otoczenie ? `<a class="btn" href="/api/zadania/${s.id}/wynik_otoczenie.stl?pobierz=1">STL z otoczeniem</a>`:''}`:''}
         ${!['liczy','w_kolejce'].includes(s.status) ? `<span style="display:flex;gap:4px"><select id="j_${s.id}" onchange="wybory['${s.id}']=this.value">${['szybka','srednia','wysoka'].map(v=>`<option value="${v}" ${(wybory[s.id]||'srednia')===v?'selected':''}>${v.replace('srednia','średnia')}</option>`).join('')}</select><button onclick="licz('${s.id}')">${s.ma_wynik?'Licz znowu':'Licz'}</button></span>`:`<button onclick="anuluj('${s.id}')">Anuluj</button>`}
         <button onclick="przelaczLog('${s.id}')">Log</button>
         <button onclick="usun('${s.id}')">Usuń</button>

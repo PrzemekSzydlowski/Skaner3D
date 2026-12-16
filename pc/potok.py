@@ -224,7 +224,8 @@ def wczytaj_model_txt(katalog):
 
 # --------------------------------------------------------------------------- mata ArUco
 def wykryj_markery(sciezka, znane=None):
-    img = cv2.imread(sciezka, cv2.IMREAD_GRAYSCALE)
+    # IGNORE_ORIENTATION: COLMAP nie obraca zdjec wg EXIF, wiec my tez nie (inaczej piksele sie nie zgadzaja)
+    img = cv2.imread(sciezka, cv2.IMREAD_GRAYSCALE | cv2.IMREAD_IGNORE_ORIENTATION)
     if img is None:
         return {}
     slownik = cv2.aruco.getPredefinedDictionary(M.SLOWNIK)
@@ -593,6 +594,18 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
         if dop:
             log(f"Srodek skanu: {p.round(1).tolist()} mm od naklejki, promien {zasieg:.0f} mm. "
                 "Poczatek ukladu (0,0,0) = srodek naklejki, Z prostopadle do naklejki.")
+            # wersja z otoczeniem zostaje osobno, glowny wynik = to, co wystaje ponad powierzchnie naklejki
+            S.zapisz_stl(os.path.join(zadanie_dir, "wynik_otoczenie.stl"), V, F)
+            z_ciecie = float(ustawienia.get("odciecie_mm", 1.0))
+            Vb, Fb = S.przytnij(V, F, V[:, 2] > z_ciecie)
+            if len(Fb) > 500:
+                Vb, Fb = S.najwieksza_czesc(Vb, Fb, min_udzial=0.05)
+                V, F = Vb, Fb
+                raport["otoczenie"] = True
+                log(f"Bez tla: zostawiono to, co wystaje ponad {z_ciecie:.1f} mm nad powierzchnie naklejki "
+                    "(pelny skan z otoczeniem: wynik_otoczenie.stl)")
+            else:
+                log("Nic nie wystaje ponad powierzchnie naklejki - wynik zawiera otoczenie")
         else:
             V -= p
             log("Bez naklejki: model ma jednostki umowne - przeskaluj w Fusion wg jednego zmierzonego wymiaru")
