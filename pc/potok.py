@@ -653,7 +653,10 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
         V, F = S.przytnij(V, F, maska)
         if len(F) == 0:
             raise BladPotoku("Po wycieciu maty nic nie zostalo - czy przedmiot lezal na macie?")
-        V, F = S.najwieksza_czesc(V, F, min_udzial=0.05)
+        V, F = S.najwieksza_czesc(V, F, min_udzial=0.25)
+        V, F, ile = S.zalep_dziury(V, F, 60.0, zamknij_spod_z=z_ciecie + 3.0)
+        if ile:
+            log(f"Zalepiono dziury: {ile} (wlacznie ze spodem przedmiotu)")
         # Z=0 to powierzchnia maty; dolny ~1 mm jest wyciety razem z mata.
         V -= np.array([(V[:, 0].max() + V[:, 0].min()) / 2, (V[:, 1].max() + V[:, 1].min()) / 2, 0])
     elif tryb == "mata":
@@ -708,7 +711,10 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
             z_ciecie = float(ustawienia.get("odciecie_mm", max(0.6, 3.0 * sigma)))
             Vb, Fb = S.przytnij(V, F, (V[:, 2] > z_ciecie) & ~w_markerach(V))
             if len(Fb) > 500:
-                Vb, Fb = S.najwieksza_czesc(Vb, Fb, min_udzial=0.05)
+                Vb, Fb = S.najwieksza_czesc(Vb, Fb, min_udzial=0.25)
+                Vb, Fb, ile = S.zalep_dziury(Vb, Fb, 60.0, zamknij_spod_z=z_ciecie + 3.0)
+                if ile:
+                    log(f"Zalepiono dziury: {ile} (wlacznie ze spodem przedmiotu)")
                 V, F = Vb, Fb
                 raport["otoczenie"] = True
                 log(f"Bez tla: zostawiono to, co wystaje ponad {z_ciecie:.1f} mm nad powierzchnie, na ktorej leza markery "

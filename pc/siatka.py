@@ -288,3 +288,62 @@ def wygladz_mm(V, F, promien=1.5, przejscia=2):
                 nowe[i] = V[i] + ((w * (d @ vn[i])).sum() / sw) * vn[i]
         V = nowe
     return V
+
+
+def petle_brzegowe(F):
+    """Zamkniete petle krawedzi brzegowych (dziury). Zwraca liste list indeksow (w kierunku polkrawedzi)."""
+    he = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    klucze = set(map(tuple, he.tolist()))
+    brzeg = [(a, b) for a, b in he.tolist() if (b, a) not in klucze]
+    nast = {}
+    for a, b in brzeg:
+        nast.setdefault(a, []).append(b)
+    uzyte = set()
+    petle = []
+    for a, b in brzeg:
+        if (a, b) in uzyte:
+            continue
+        petla = [a]
+        uzyte.add((a, b))
+        cur = b
+        for _ in range(200000):
+            if cur == a:
+                break
+            petla.append(cur)
+            kand = [x for x in nast.get(cur, []) if (cur, x) not in uzyte]
+            if not kand:
+                petla = None
+                break
+            uzyte.add((cur, kand[0]))
+            cur = kand[0]
+        if petla and len(petla) >= 3 and cur == a:
+            petle.append(petla)
+    return petle
+
+
+def zalep_dziury(V, F, max_obwod=60.0, zamknij_spod_z=None):
+    """Zalepia dziury o obwodzie < max_obwod (mm). Jesli zamknij_spod_z podane - zamyka tez
+    najwieksza petle lezaca nisko (spod przedmiotu stojacego na powierzchni). Zwraca (V, F, ile)."""
+    petle = petle_brzegowe(F)
+    if not petle:
+        return V, F, 0
+    nowe_V, nowe_F = [V], [F]
+    n = len(V)
+    ile = 0
+    najw = max(petle, key=len)
+    for p in petle:
+        P = V[p]
+        obw = float(np.linalg.norm(np.roll(P, -1, 0) - P, axis=1).sum())
+        spod = (zamknij_spod_z is not None and p is najw and np.median(P[:, 2]) < zamknij_spod_z)
+        if obw > max_obwod and not spod:
+            continue
+        c = P.mean(0)
+        if spod:
+            c[2] = P[:, 2].min()
+        nowe_V.append(c[None])
+        idx = np.array(p)
+        tri = np.stack([np.roll(idx, -1), idx, np.full(len(idx), n)], 1)  # (b, a, srodek)
+        nowe_F.append(tri)
+        n += 1
+        ile += 1
+    return np.vstack(nowe_V), np.vstack(nowe_F), ile
