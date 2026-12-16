@@ -174,9 +174,10 @@ def nowe():
     ust = {
         "tryb": dane.get("tryb") if dane.get("tryb") in ("mata", "miejsce") else ("mata" if dane.get("mata") else "miejsce"),
         "jakosc": dane.get("jakosc", "srednia") if dane.get("jakosc") in ("szybka", "srednia", "wysoka") else "srednia",
-        "odciecie_mm": float(dane.get("odciecie_mm", 1.0)),
         "max_trojkatow": int(dane.get("max_trojkatow", 300000)),
     }
+    if "odciecie_mm" in dane:
+        ust["odciecie_mm"] = float(dane["odciecie_mm"])
     nazwa = str(dane.get("nazwa") or time.strftime("Skan %Y-%m-%d %H:%M"))[:80]
     zapisz_stan(zid, id=zid, nazwa=nazwa, status="wysylanie", procent=0, utworzono=time.time(), ustawienia=ust)
     return jsonify(pelny_stan(zid))

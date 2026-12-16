@@ -370,7 +370,7 @@ def plaszczyzna_ransac(P, iteracje=400, prog=None, rng=None):
             if len(inl) < 3:
                 break
             c = inl.mean(0)
-            n_nowy = np.linalg.svd(inl - c)[2][-1]
+            n_nowy = np.linalg.svd(inl - c, full_matrices=False)[2][-1]
             if n_nowy @ n_najl < 0:
                 n_nowy = -n_nowy
             n_najl, d_najl = n_nowy, -n_nowy @ c
@@ -462,7 +462,17 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
 
     # 4. rekonstrukcja (pozycje aparatu)
     etap("rekonstrukcja", "Odtwarzam polozenie telefonu przy kazdym zdjeciu")
-    run([colmap, "mapper", "--database_path", db, "--image_path", img, "--output_path", sparse])
+    kod = 1
+    if "global_mapper" in run.opcje_colmap(colmap, "global_mapper") and "Unknown command" not in run.opcje_colmap(colmap, "global_mapper"):
+        kod, _ = run([colmap, "global_mapper", "--database_path", db, "--image_path", img, "--output_path", sparse],
+                     dopuszczalny_blad=True)
+    modele = [d for d in glob.glob(os.path.join(sparse, "*")) if os.path.isdir(d)]
+    if kod != 0 or not modele:
+        if kod == 0:
+            log("global_mapper nic nie zwrocil - uzywam zwyklego mappera")
+        shutil.rmtree(sparse, ignore_errors=True)
+        os.makedirs(sparse)
+        run([colmap, "mapper", "--database_path", db, "--image_path", img, "--output_path", sparse])
     modele = [d for d in glob.glob(os.path.join(sparse, "*")) if os.path.isdir(d)]
     if not modele:
         raise BladPotoku("Nie udalo sie polaczyc zdjec. Rob wiecej zdjec z mniejszym obrotem miedzy nimi, "
@@ -595,14 +605,24 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
             log(f"Srodek skanu: {p.round(1).tolist()} mm od naklejki, promien {zasieg:.0f} mm. "
                 "Poczatek ukladu (0,0,0) = srodek naklejki, Z prostopadle do naklejki.")
             # wersja z otoczeniem zostaje osobno, glowny wynik = to, co wystaje ponad powierzchnie naklejki
+            # dokladna plaszczyzna powierzchni wokol naklejki (papier bywa lekko wygiety)
+            pl = S.plaszczyzna_podloza(V, np.abs(V[:, 2]) < 4.0)
+            sigma = 0.3
+            if pl is not None and abs(pl[0][2]) > 0.98 and abs(pl[1]) < 4.0:
+                V, _ = S.obroc_na_plaszczyzne(V, pl[0], pl[1])
+                sigma = pl[2]
+                log(f"Poziomowanie: korekta {np.degrees(np.arccos(min(1.0, abs(pl[0][2])))):.2f} st., "
+                    f"{pl[1]:+.2f} mm, szum powierzchni {sigma:.2f} mm")
             S.zapisz_stl(os.path.join(zadanie_dir, "wynik_otoczenie.stl"), V, F)
-            z_ciecie = float(ustawienia.get("odciecie_mm", 1.0))
-            Vb, Fb = S.przytnij(V, F, V[:, 2] > z_ciecie)
+            z_ciecie = float(ustawienia.get("odciecie_mm", max(0.6, 3.0 * sigma)))
+            pol = M.NAKLEJKA_BOK / 2 + 4.0
+            naklejka = (np.abs(V[:, 0]) < pol) & (np.abs(V[:, 1]) < pol) & (V[:, 2] < 4.0)
+            Vb, Fb = S.przytnij(V, F, (V[:, 2] > z_ciecie) & ~naklejka)
             if len(Fb) > 500:
                 Vb, Fb = S.najwieksza_czesc(Vb, Fb, min_udzial=0.05)
                 V, F = Vb, Fb
                 raport["otoczenie"] = True
-                log(f"Bez tla: zostawiono to, co wystaje ponad {z_ciecie:.1f} mm nad powierzchnie naklejki "
+                log(f"Bez tla: zostawiono to, co wystaje ponad {z_ciecie:.1f} mm nad powierzchnie, na ktorej lezy naklejka "
                     "(pelny skan z otoczeniem: wynik_otoczenie.stl)")
             else:
                 log("Nic nie wystaje ponad powierzchnie naklejki - wynik zawiera otoczenie")
@@ -612,6 +632,10 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
 
     cel = int(ustawienia.get("max_trojkatow", 300000))
     V, F, upr = S.uprosc(V, F, cel)
+    r_wyg = float(ustawienia.get("wygladzanie_mm", 1.5 if raport["jednostki"] == "mm" else 0.0))
+    if r_wyg > 0 and len(V) < 400000:
+        V = S.wygladz_mm(V, F, r_wyg)
+        log(f"Wygladzono powierzchnie (promien {r_wyg} mm)")
     if upr:
         log(f"Uproszczono siatke do {len(F)} trojkatow")
     wym = (V.max(0) - V.min(0)).tolist()

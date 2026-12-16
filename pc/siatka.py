@@ -181,3 +181,110 @@ def uprosc(V, F, cel_trojkatow):
     red = 1.0 - cel_trojkatow / len(F)
     V2, F2 = fast_simplification.simplify(V.astype(np.float32), F.astype(np.int32), red)
     return V2.astype(np.float64), F2.astype(np.int64), True
+
+
+def wygladz_taubin(V, F, iteracje=10, lam=0.5, mu=-0.53):
+    """Wygladzanie Taubina: usuwa chropowatosc, prawie nie zmniejsza przedmiotu."""
+    from scipy.sparse import coo_matrix, diags
+    if len(F) == 0 or iteracje <= 0:
+        return V
+    n = len(V)
+    r = np.concatenate([F[:, 0], F[:, 1], F[:, 2], F[:, 1], F[:, 2], F[:, 0]])
+    c = np.concatenate([F[:, 1], F[:, 2], F[:, 0], F[:, 0], F[:, 1], F[:, 2]])
+    A = coo_matrix((np.ones(len(r)), (r, c)), shape=(n, n)).tocsr()
+    A.data[:] = 1.0
+    st = np.asarray(A.sum(1)).ravel()
+    st[st == 0] = 1
+    W = diags(1.0 / st) @ A
+    # wierzcholki brzegowe (krawedzie otwartej siatki) zostaja na miejscu
+    kr = np.sort(np.stack([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]).reshape(-1, 2), axis=1)
+    u, ile = np.unique(kr, axis=0, return_counts=True)
+    brzeg = np.zeros(n, bool)
+    brzeg[u[ile == 1].ravel()] = True
+    V = V.copy()
+    for _ in range(iteracje):
+        for wsp in (lam, mu):
+            d = W @ V - V
+            d[brzeg] = 0
+            V = V + wsp * d
+    return V
+
+
+def plaszczyzna_podloza(V, maska, prog=3.0, iteracje=300, rng=None):
+    """RANSAC + najmniejsze kwadraty na wierzcholkach z maski. Zwraca (n, d, sigma) z n.v + d = 0."""
+    rng = rng or np.random.default_rng(0)
+    P = V[maska]
+    if len(P) < 100:
+        return None
+    if len(P) > 80000:
+        P = P[rng.choice(len(P), 80000, replace=False)]
+    najl, nb, db = -1, None, None
+    for _ in range(iteracje):
+        a, b, c = P[rng.choice(len(P), 3, replace=False)]
+        n = np.cross(b - a, c - a)
+        dl = np.linalg.norm(n)
+        if dl < 1e-9:
+            continue
+        n /= dl
+        if n[2] < 0:
+            n = -n
+        d = -n @ a
+        ile = int((np.abs(P @ n + d) < prog).sum())
+        if ile > najl:
+            najl, nb, db = ile, n, d
+    for p in (prog, prog * 0.5, prog * 0.3):
+        inl = P[np.abs(P @ nb + db) < p]
+        c = inl.mean(0)
+        nb = np.linalg.svd(inl - c, full_matrices=False)[2][-1]
+        if nb[2] < 0:
+            nb = -nb
+        db = -nb @ c
+    odl = P @ nb + db
+    sigma = float(np.std(odl[np.abs(odl) < prog * 0.3]))
+    return nb, db, sigma
+
+
+def obroc_na_plaszczyzne(V, n, d):
+    """Przeksztalca tak, by plaszczyzna n.v+d=0 stala sie Z=0 (z zachowaniem X/Y mozliwie bez zmian)."""
+    z = n / np.linalg.norm(n)
+    x = np.array([1.0, 0, 0]) - z[0] * z
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    R = np.stack([x, y, z])
+    V2 = (R @ V.T).T
+    V2[:, 2] += d
+    return V2, R
+
+
+def normalne_wierzcholkow(V, F):
+    t = V[F]
+    fn = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+    vn = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(vn, F[:, k], fn)
+    return vn / (np.linalg.norm(vn, axis=1, keepdims=True) + 1e-12)
+
+
+def wygladz_mm(V, F, promien=1.5, przejscia=2):
+    """Wygladzanie w promieniu (mm) wzdluz normalnych: usuwa chropowatosc skanu,
+    nie zaokragla obrysu i nie miesza gory z bokiem przedmiotu."""
+    from scipy.spatial import cKDTree
+    if len(F) == 0 or promien <= 0:
+        return V
+    for _ in range(przejscia):
+        vn = normalne_wierzcholkow(V, F)
+        drzewo = cKDTree(V)
+        sasiedzi = drzewo.query_ball_point(V, promien)
+        nowe = V.copy()
+        sig = promien / 2.0
+        for i, s in enumerate(sasiedzi):
+            if len(s) < 4:
+                continue
+            s = np.asarray(s)
+            d = V[s] - V[i]
+            w = np.exp(-(np.einsum("ij,ij->i", d, d)) / (sig * sig)) * np.clip(vn[s] @ vn[i], 0, 1) ** 2
+            sw = w.sum()
+            if sw > 0:
+                nowe[i] = V[i] + ((w * (d @ vn[i])).sum() / sw) * vn[i]
+        V = nowe
+    return V
