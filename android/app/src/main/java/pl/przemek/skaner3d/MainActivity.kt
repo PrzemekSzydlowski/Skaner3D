@@ -275,9 +275,14 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val id = s.serwerId
-                if (id != null && s.wyslaneZdjecia == zdjecia.size) {
-                    // zdjecia juz sa na komputerze - tylko licz jeszcze raz
-                    Api.licz(ust.serwer, id, ust.jakosc)
+                // zdjecia juz sa na komputerze? (inny komputer/nowa kopia programu ich nie ma -> wyslij od nowa)
+                val juzSa = id != null && s.wyslaneZdjecia == zdjecia.size && try {
+                    Api.stan(ust.serwer, id); true
+                } catch (e: Exception) {
+                    false
+                }
+                if (juzSa) {
+                    Api.licz(ust.serwer, id!!, ust.jakosc)
                 } else {
                     s.status = "wysylanie"; s.komunikat = "Wysyłam zdjęcia..."; s.zapisz(); odswiezListe()
                     val nowe = Api.noweZadanie(ust.serwer, s.nazwa, s.tryb, ust.jakosc)
