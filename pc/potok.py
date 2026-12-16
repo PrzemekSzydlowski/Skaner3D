@@ -27,25 +27,26 @@ class BladPotoku(Exception):
 
 # --------------------------------------------------------------------------- narzedzia
 def _szukaj(nazwy, katalogi):
+    # kolejnosc nazw ma pierwszenstwo (np. colmap.exe przed COLMAP.bat)
+    for nazwa in nazwy:
+        for kat in katalogi:
+            if not kat or not os.path.isdir(kat):
+                continue
+            for root, _, pliki in os.walk(kat):
+                niskie = {f.lower(): f for f in pliki}
+                if nazwa.lower() in niskie:
+                    return os.path.join(root, niskie[nazwa.lower()])
     for nazwa in nazwy:
         p = shutil.which(nazwa)
         if p:
             return p
-    for kat in katalogi:
-        if not os.path.isdir(kat):
-            continue
-        for root, _, pliki in os.walk(kat):
-            niskie = {f.lower(): f for f in pliki}
-            for nazwa in nazwy:
-                if nazwa.lower() in niskie:
-                    return os.path.join(root, niskie[nazwa.lower()])
     return None
 
 
 def znajdz_narzedzia(konfig=None):
     konfig = konfig or {}
     tools = os.path.join(TU, "narzedzia")
-    colmap = konfig.get("colmap") or _szukaj(["colmap" + EXE, "colmap", "COLMAP.bat"], [tools])
+    colmap = konfig.get("colmap") or _szukaj(["colmap" + EXE, "COLMAP.bat", "colmap"], [tools])
     mvs_dir = konfig.get("openmvs_katalog")
     densify = _szukaj(["DensifyPointCloud" + EXE], [mvs_dir] if mvs_dir else [tools])
     if not densify:
@@ -434,7 +435,8 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
            "--ImageReader.single_camera", "1", "--ImageReader.camera_model", "OPENCV"]
     cmd += run.opcja(colmap, "feature_extractor", ["SiftExtraction.use_gpu", "FeatureExtraction.use_gpu"], gpu)
     cmd += run.opcja(colmap, "feature_extractor", ["SiftExtraction.max_image_size", "FeatureExtraction.max_image_size"], max_px)
-    cmd += run.opcja(colmap, "feature_extractor", ["SiftExtraction.max_num_features"], 12000)
+    for nazwa_opcji in ("FeatureExtraction.max_num_features", "SiftExtraction.max_num_features"):
+        cmd += run.opcja(colmap, "feature_extractor", [nazwa_opcji], 8192)
     run(cmd)
 
     # 3. dopasowanie
@@ -447,8 +449,15 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
         cmd += run.opcja(colmap, "sequential_matcher", ["SequentialMatching.overlap"], 25)
         kom = "sequential_matcher"
     cmd += run.opcja(colmap, kom, ["SiftMatching.use_gpu", "FeatureMatching.use_gpu"], gpu)
-    cmd += run.opcja(colmap, kom, ["SiftMatching.guided_matching", "FeatureMatching.guided_matching"], 1)
-    run(cmd)
+    if gpu:
+        cmd += run.opcja(colmap, kom, ["SiftMatching.guided_matching", "FeatureMatching.guided_matching"], 1)
+    kod, _ = run(cmd, dopuszczalny_blad=True)
+    if kod != 0:
+        # COLMAP na procesorze potrafi sie wysypac przy wielu watkach - druga proba ostrozniej
+        log("Dopasowanie nie powiodlo sie - probuje jeszcze raz z mniejsza liczba watkow")
+        cmd2 = cmd + run.opcja(colmap, kom, ["FeatureMatching.num_threads", "SiftMatching.num_threads"], 4)
+        cmd2 += run.opcja(colmap, kom, ["FeatureMatching.max_num_matches", "SiftMatching.max_num_matches"], 16384)
+        run(cmd2)
 
     # 4. rekonstrukcja (pozycje aparatu)
     etap("rekonstrukcja", "Odtwarzam polozenie telefonu przy kazdym zdjeciu")
