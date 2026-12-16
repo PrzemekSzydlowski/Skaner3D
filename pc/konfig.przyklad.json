@@ -1,0 +1,5 @@
+{
+  "_opis": "Skopiuj jako konfig.json tylko jesli program nie znajduje narzedzi sam.",
+  "colmap": "C:\\Skaner3D\\pc\\narzedzia\\COLMAP\\bin\\colmap.exe",
+  "openmvs_katalog": "C:\\Skaner3D\\pc\\narzedzia\\OpenMVS"
+}

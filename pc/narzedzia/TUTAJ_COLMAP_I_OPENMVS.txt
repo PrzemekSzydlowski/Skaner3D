@@ -1,0 +1,2 @@
+Tu rozpakuj COLMAP i OpenMVS (instrukcja w README.md).
+Program sam znajdzie colmap.exe i DensifyPointCloud.exe w podfolderach.

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skaner3D - podgląd</title>
+<style>
+  html,body { margin:0; height:100%; background:#0f1214; color:#e7ecee; font:14px system-ui, "Segoe UI", sans-serif; overflow:hidden; }
+  #info { position:absolute; top:12px; left:12px; background:#181d20cc; border:1px solid #2a3236; border-radius:10px; padding:10px 14px; }
+  #info b { color:#ff8a3d; }
+  #info a { color:#ff8a3d; }
+  canvas { display:block; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="info">Wczytuję model...</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+const id = location.pathname.split('/').pop();
+const scena = new THREE.Scene();
+scena.background = new THREE.Color(0x0f1214);
+const kamera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 100000);
+kamera.up.set(0, 0, 1);
+const r = new THREE.WebGLRenderer({ antialias: true });
+r.setPixelRatio(devicePixelRatio);
+r.setSize(innerWidth, innerHeight);
+document.body.appendChild(r.domElement);
+const ster = new OrbitControls(kamera, r.domElement);
+ster.enableDamping = true;
+scena.add(new THREE.HemisphereLight(0xffffff, 0x334044, 1.4));
+const sl = new THREE.DirectionalLight(0xffffff, 1.6); sl.position.set(1, -1.5, 2); scena.add(sl);
+
+const stan = await (await fetch(`/api/zadania/${id}`)).json();
+const rap = stan.raport || {};
+const mm = rap.jednostki === 'mm';
+new STLLoader().load(`/api/zadania/${id}/wynik.stl`, geo => {
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xd9dde0, roughness: 0.6, metalness: 0.05, side: THREE.DoubleSide }));
+  scena.add(mesh);
+  geo.computeBoundingBox();
+  const b = geo.boundingBox, rozm = new THREE.Vector3(), sr = new THREE.Vector3();
+  b.getSize(rozm); b.getCenter(sr);
+  const d = Math.max(rozm.x, rozm.y, rozm.z);
+  // siatka podlogi: 10 mm (lub 1/10 rozmiaru bez skali)
+  const krok = mm ? 10 : Math.pow(10, Math.floor(Math.log10(d / 2)));
+  const ile = Math.ceil(d * 1.6 / krok) * 2;
+  const g = new THREE.GridHelper(ile * krok, ile, 0x55626a, 0x2a3236);
+  g.rotation.x = Math.PI / 2; g.position.set(sr.x, sr.y, 0); scena.add(g);
+  const pudlo = new THREE.Box3Helper(b, 0xff8a3d); pudlo.material.transparent = true; pudlo.material.opacity = 0.35; scena.add(pudlo);
+  ster.target.copy(sr);
+  kamera.position.set(sr.x + d * 1.4, sr.y - d * 1.8, sr.z + d * 1.2);
+  const j = mm ? 'mm' : 'j.';
+  document.getElementById('info').innerHTML =
+    `<b>${stan.nazwa}</b><br>Wymiary: ${rozm.x.toFixed(1)} × ${rozm.y.toFixed(1)} × ${rozm.z.toFixed(1)} ${j}` +
+    (mm ? (rap.tryb==='mata' ? `<br>Kratka: 10 mm · Z=0 to powierzchnia maty` : `<br>Kratka: 10 mm · (0,0,0) = środek naklejki`) : `<br>Bez markerów - brak prawdziwej skali`) +
+    `<br>${geo.attributes.position.count / 3 | 0} trójkątów · <a href="/api/zadania/${id}/wynik.stl?pobierz=1">Pobierz STL</a>`;
+});
+addEventListener('resize', () => { kamera.aspect = innerWidth / innerHeight; kamera.updateProjectionMatrix(); r.setSize(innerWidth, innerHeight); });
+(function petla() { requestAnimationFrame(petla); ster.update(); r.render(scena, kamera); })();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Motyw" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#FF8A3D</item>
+        <item name="colorOnPrimary">#1A0E05</item>
+        <item name="colorSecondary">#FF8A3D</item>
+        <item name="android:windowBackground">#0F1214</item>
+        <item name="android:statusBarColor">#0F1214</item>
+        <item name="android:navigationBarColor">#0F1214</item>
+    </style>
+    <style name="Motyw.Pelny">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
+</resources>

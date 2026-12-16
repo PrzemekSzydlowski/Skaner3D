@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skaner3D - panel</title>
+<style>
+  :root { --bg:#0f1214; --karta:#181d20; --linia:#2a3236; --tekst:#e7ecee; --szary:#8c989e; --akcent:#ff8a3d; --ok:#4cc38a; --zle:#ff5d5d; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--tekst); font:15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { display:flex; align-items:center; gap:16px; padding:18px 24px; border-bottom:1px solid var(--linia); flex-wrap:wrap; }
+  h1 { font-size:20px; margin:0; letter-spacing:.5px; }
+  h1 b { color:var(--akcent); }
+  .info { color:var(--szary); font-size:13px; }
+  .info code { color:var(--tekst); background:#222a2e; padding:2px 6px; border-radius:4px; font-size:14px; }
+  main { max-width:1100px; margin:0 auto; padding:20px 24px 60px; }
+  .narz { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+  .znacznik { padding:3px 9px; border-radius:20px; font-size:12px; border:1px solid var(--linia); }
+  .znacznik.ok { color:var(--ok); border-color:#2c5c45; } .znacznik.zle { color:var(--zle); border-color:#6a2f2f; }
+  #upuszczanie { border:2px dashed var(--linia); border-radius:12px; padding:22px; text-align:center; color:var(--szary); margin-bottom:22px; cursor:pointer; }
+  #upuszczanie.nad { border-color:var(--akcent); color:var(--tekst); }
+  .karta { background:var(--karta); border:1px solid var(--linia); border-radius:12px; padding:16px; margin-bottom:12px; display:grid; grid-template-columns:120px 1fr auto; gap:16px; align-items:center; }
+  .karta img { width:120px; height:90px; object-fit:cover; border-radius:8px; background:#111; }
+  .tytul { font-weight:600; font-size:16px; }
+  .meta { color:var(--szary); font-size:13px; }
+  .pasek { height:6px; background:#263034; border-radius:3px; overflow:hidden; margin:8px 0 4px; }
+  .pasek div { height:100%; background:var(--akcent); transition:width .4s; }
+  .blad { color:var(--zle); font-size:13px; white-space:pre-wrap; }
+  .przyciski { display:flex; flex-direction:column; gap:6px; }
+  button, a.btn { background:#263034; color:var(--tekst); border:1px solid var(--linia); border-radius:8px; padding:7px 12px; font:inherit; font-size:13px; cursor:pointer; text-decoration:none; text-align:center; }
+  button:hover, a.btn:hover { border-color:var(--akcent); }
+  .glowny { background:var(--akcent); color:#1a0e05; border-color:var(--akcent); font-weight:600; }
+  pre.log { grid-column:1/-1; background:#0b0e10; border-radius:8px; padding:10px; max-height:260px; overflow:auto; font-size:12px; color:#b7c2c7; margin:0; }
+  select { background:#263034; color:var(--tekst); border:1px solid var(--linia); border-radius:8px; padding:6px; font:inherit; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SKANER<b>3D</b></h1>
+  <div class="info">Adres dla telefonu: <span id="ip">...</span></div>
+  <div style="flex:1"></div>
+  <a class="btn" href="/naklejka.pdf" target="_blank">Naklejki z markerami (PDF)</a>
+  <a class="btn" href="/mata.pdf" target="_blank">Mata A4 (PDF)</a>
+</header>
+<main>
+  <div class="narz" id="narzedzia"></div>
+  <div id="upuszczanie">Upuść tu zdjęcia albo film z telefonu, żeby zrobić skan z komputera (lub kliknij)
+    <input type="file" id="pliki" multiple accept="image/*,video/*" hidden></div>
+  <div id="lista"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const otwarteLogi = new Set();
+const wybory = {};
+const NAZWY = {wysylanie:"Wysyłanie zdjęć", w_kolejce:"W kolejce", liczy:"Liczy...", gotowe:"Gotowe", blad:"Błąd"};
+
+async function ping() {
+  const r = await (await fetch('/api/ping')).json();
+  $('#ip').innerHTML = r.ip.map(i => `<code>${i}:${r.port}</code>`).join(' ') || '<code>brak sieci</code>';
+  const z = (ok, t) => `<span class="znacznik ${ok?'ok':'zle'}">${t}: ${ok?'jest':'brak'}</span>`;
+  $('#narzedzia').innerHTML = z(r.colmap,'COLMAP') + z(r.openmvs,'OpenMVS') +
+    `<span class="znacznik ${r.cuda?'ok':''}">CUDA: ${r.cuda?'tak':'nie'}</span>` +
+    (r.colmap_wersja ? `<span class="info">${r.colmap_wersja}</span>` : '');
+}
+
+function czas(s) {
+  if (!s.start) return '';
+  const k = (s.koniec && s.status !== 'liczy' ? s.koniec : Date.now()/1000) - s.start;
+  return ` · ${Math.floor(k/60)} min ${Math.round(k%60)} s`;
+}
+
+async function odswiez() {
+  const zad = await (await fetch('/api/zadania')).json();
+  const L = $('#lista');
+  if (!zad.length) { L.innerHTML = '<p class="info">Brak skanów. Zrób skan aplikacją na telefonie albo upuść zdjęcia powyżej.</p>'; return; }
+  L.innerHTML = zad.map(s => {
+    const r = s.raport || {};
+    const wym = r.wymiary ? `${r.wymiary.map(v=>v.toFixed(1)).join(' × ')} ${r.jednostki==='mm'?'mm':'(bez skali)'}` : '';
+    const mata = r.mata ? ` · markery: błąd ${r.mata.blad_sredni_mm.toFixed(2)} mm` : '';
+    return `<div class="karta">
+      <img src="/api/zadania/${s.id}/miniatura/0" onerror="this.style.visibility='hidden'">
+      <div>
+        <div class="tytul">${s.nazwa}</div>
+        <div class="meta">${NAZWY[s.status]||s.status} · ${s.liczba_zdjec} zdjęć · jakość: ${(s.ustawienia||{}).jakosc||''} · ${(s.ustawienia||{}).tryb==='mata'?'na macie':'na miejscu (naklejka)'}${czas(s)}</div>
+        ${['liczy','w_kolejce'].includes(s.status) ? `<div class="pasek"><div style="width:${s.procent||0}%"></div></div><div class="meta">${s.procent||0}% · ${s.komunikat||''}</div>`:''}
+        ${s.status==='gotowe' ? `<div class="meta">Model: ${wym}${mata} · ${(r.trojkaty||0).toLocaleString('pl')} trójkątów · użyto ${r.zarejestrowane}/${r.zdjecia} zdjęć</div>`:''}
+        ${s.status==='blad' ? `<div class="blad">${s.blad||''}</div>`:''}
+      </div>
+      <div class="przyciski">
+        ${s.ma_wynik ? `<a class="btn glowny" href="/api/zadania/${s.id}/wynik.stl?pobierz=1">Pobierz STL</a><a class="btn" href="/podglad/${s.id}" target="_blank">Podgląd 3D</a>`:''}
+        ${!['liczy','w_kolejce'].includes(s.status) ? `<span style="display:flex;gap:4px"><select id="j_${s.id}" onchange="wybory['${s.id}']=this.value">${['szybka','srednia','wysoka'].map(v=>`<option value="${v}" ${(wybory[s.id]||'srednia')===v?'selected':''}>${v.replace('srednia','średnia')}</option>`).join('')}</select><button onclick="licz('${s.id}')">${s.ma_wynik?'Licz znowu':'Licz'}</button></span>`:`<button onclick="anuluj('${s.id}')">Anuluj</button>`}
+        <button onclick="przelaczLog('${s.id}')">Log</button>
+        <button onclick="usun('${s.id}')">Usuń</button>
+      </div>
+      ${otwarteLogi.has(s.id) ? `<pre class="log" id="log_${s.id}">...</pre>`:''}
+    </div>`;
+  }).join('');
+  for (const id of otwarteLogi) {
+    const el = document.getElementById('log_'+id);
+    if (el) { el.textContent = await (await fetch(`/api/zadania/${id}/log`)).text(); el.scrollTop = el.scrollHeight; }
+  }
+}
+
+async function licz(id) {
+  const j = document.getElementById('j_'+id)?.value || 'srednia';
+  await fetch(`/api/zadania/${id}/licz`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({jakosc:j})});
+  odswiez();
+}
+async function anuluj(id) { await fetch(`/api/zadania/${id}/anuluj`, {method:'POST'}); odswiez(); }
+async function usun(id) { if (confirm('Usunąć ten skan razem ze zdjęciami?')) { await fetch(`/api/zadania/${id}`, {method:'DELETE'}); odswiez(); } }
+function przelaczLog(id) { otwarteLogi.has(id) ? otwarteLogi.delete(id) : otwarteLogi.add(id); odswiez(); }
+
+async function wyslij(pliki) {
+  if (!pliki.length) return;
+  const tryb = confirm('Czy część była zdjęta i leżała na macie A4?\nOK = na macie\nAnuluj = część na swoim miejscu (np. w aucie) z naklejką') ? 'mata' : 'miejsce';
+  const s = await (await fetch('/api/zadania', {method:'POST', headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({tryb, nazwa: 'Skan z komputera ' + new Date().toLocaleString('pl')})})).json();
+  const lista = [...pliki];
+  for (let i = 0; i < lista.length; i += 5) {
+    const fd = new FormData();
+    lista.slice(i, i+5).forEach(f => fd.append('plik', f));
+    await fetch(`/api/zadania/${s.id}/zdjecia`, {method:'POST', body:fd});
+  }
+  await fetch(`/api/zadania/${s.id}/licz`, {method:'POST'});
+  odswiez();
+}
+const U = $('#upuszczanie');
+U.onclick = () => $('#pliki').click();
+$('#pliki').onchange = e => wyslij(e.target.files);
+U.ondragover = e => { e.preventDefault(); U.classList.add('nad'); };
+U.ondragleave = () => U.classList.remove('nad');
+U.ondrop = e => { e.preventDefault(); U.classList.remove('nad'); wyslij(e.dataTransfer.files); };
+
+ping(); odswiez(); setInterval(odswiez, 2500);
+</script>
+</body>
+</html>
