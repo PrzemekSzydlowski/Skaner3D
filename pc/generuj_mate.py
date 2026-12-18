@@ -136,6 +136,43 @@ def generuj_naklejki(sciezka="naklejki_skaner3d_A4.pdf"):
     return sciezka
 
 
+def generuj_komplety_kostki(sciezka="naklejki_kostka_komplety_A4.pdf", ile=6):
+    """A4: tylko naklejki na kostke, kazdy komplet (id 30-34) w osobnym, podpisanym rzedzie."""
+    W, H = A4
+    c = canvas.Canvas(sciezka, pagesize=A4)
+    c.setTitle("Skaner3D - komplety naklejek na kostke")
+    bk = M.KOSTKA_NAKLEJKA
+    c.setFillGray(0)
+    c.setFont("Helvetica-Bold", 12)
+    c.drawString(15 * mm, (H / mm - 15) * mm, "Skaner3D - naklejki na kostke (drukuj w skali 100%)")
+    c.setFont("Helvetica", 8.5)
+    c.drawString(15 * mm, (H / mm - 22) * mm,
+                 "1 kostka = 1 RZAD (komplet 30, 31, 32, 33, 34). Po jednej naklejce na kazda sciane oprocz spodu.")
+    c.drawString(15 * mm, (H / mm - 27) * mm,
+                 "Dowolna naklejka na dowolna sciane, w dowolnym obrocie. Na jednym skanie uzywaj tylko JEDNEJ kostki.")
+    c.drawString(15 * mm, (H / mm - 32) * mm, "Kontrola wydruku: czarny kwadrat markera = 16 mm.")
+    for k in range(ile):
+        y = H / mm - 70 - k * 36
+        c.setFillGray(0)
+        c.setFont("Helvetica-Bold", 9)
+        c.drawString(15 * mm, (y + 8) * mm, f"Komplet {k + 1}")
+        for j, mid in enumerate(M.KOSTKA_ID):
+            x = 45 + j * 30
+            c.setStrokeGray(0.65)
+            c.setLineWidth(0.4)
+            c.setDash(1.5, 1.5)
+            c.rect(x * mm, y * mm, bk * mm, bk * mm)
+            c.setDash()
+            c.drawImage(obraz_markera(mid, 400), (x + (bk - M.KOSTKA_MARKER) / 2) * mm,
+                        (y + (bk - M.KOSTKA_MARKER) / 2) * mm, M.KOSTKA_MARKER * mm, M.KOSTKA_MARKER * mm)
+            c.setFillGray(0.35)
+            c.setFont("Helvetica", 7)
+            c.drawCentredString((x + bk / 2) * mm, (y - 4) * mm, str(mid))
+    c.showPage()
+    c.save()
+    return sciezka
+
+
 def generuj_kostke_stl(sciezka="kostka_skaner3d_25mm.stl", bok=None):
     """Kostka z ramkami na naklejki na 5 scianach (bez spodu). Kilka zachodzacych na siebie bryl -
     slicery (Bambu Studio, Cura, Orca) lacza je same."""
@@ -178,3 +215,4 @@ if __name__ == "__main__":
     print(generuj(*(sys.argv[1:2] or [])))
     print(generuj_naklejki())
     print(generuj_kostke_stl())
+    print(generuj_komplety_kostki())
