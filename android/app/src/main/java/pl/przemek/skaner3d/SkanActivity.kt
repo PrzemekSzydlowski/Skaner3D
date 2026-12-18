@@ -38,6 +38,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -336,6 +337,7 @@ class SkanActivity : AppCompatActivity(), SensorEventListener {
                     ostatniKierunek = kierZdj
                     pokrycie.dodaj(pasZdj, wzgledny(azZdj))
                     plikPokrycia.appendText(String.format(Locale.US, "%d %.1f\n", pasZdj, azZdj))
+                    lifecycleScope.launch(Dispatchers.IO) { Zdjecia.zmniejsz(plik) }
                     if (skan.status == "gotowe" || skan.status == "blad") {
                         skan.status = "nowy"
                     }

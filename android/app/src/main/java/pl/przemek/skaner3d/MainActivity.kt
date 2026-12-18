@@ -30,7 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -284,7 +286,9 @@ class MainActivity : AppCompatActivity() {
                 if (juzSa) {
                     Api.licz(ust.serwer, id!!, ust.jakosc)
                 } else {
-                    s.status = "wysylanie"; s.komunikat = "Wysyłam zdjęcia..."; s.zapisz(); odswiezListe()
+                    s.status = "wysylanie"; s.komunikat = "Zmniejszam zdjęcia..."; s.zapisz(); odswiezListe()
+                    withContext(Dispatchers.IO) { zdjecia.forEach { Zdjecia.zmniejsz(it) } }
+                    s.komunikat = "Wysyłam zdjęcia..."; s.zapisz(); odswiezListe()
                     val nowe = Api.noweZadanie(ust.serwer, s.nazwa, s.tryb, ust.jakosc)
                     s.serwerId = nowe
                     s.wyslaneZdjecia = 0
@@ -337,6 +341,37 @@ class MainActivity : AppCompatActivity() {
         }
         contentResolver.openOutputStream(uri)?.use { wy -> s.plikStl.inputStream().use { it.copyTo(wy) } }
         Toast.makeText(this, "Zapisano w Pobranych", Toast.LENGTH_SHORT).show()
+    }
+
+    /** Kopiuje zdjecia skanu do Galerii (Obrazy/Skaner3D/<nazwa>), skad mozna je skopiowac kablem na komputer. */
+    private fun zdjeciaDoGalerii(s: Skan) {
+        if (Build.VERSION.SDK_INT < 29) return
+        val folder = "Pictures/Skaner3D/" + bezpiecznaNazwa(s.nazwa)
+        Toast.makeText(this, "Kopiuję zdjęcia do Galerii...", Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val ile = withContext(Dispatchers.IO) {
+                var n = 0
+                for (f in s.zdjecia) {
+                    Zdjecia.zmniejsz(f)
+                    val wart = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, f.name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, folder)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, wart) ?: continue
+                    contentResolver.openOutputStream(uri)?.use { wy -> f.inputStream().use { it.copyTo(wy) } }
+                    n++
+                }
+                n
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Zdjęcia w Galerii")
+                .setMessage("Skopiowano $ile zdjęć do folderu:\nPamięć wewnętrzna → $folder\n\n" +
+                        "Podłącz telefon kablem (tryb: przesyłanie plików), skopiuj ten folder na komputer " +
+                        "i przeciągnij zdjęcia na panel Skaner3D w przeglądarce (localhost:8765).")
+                .setPositiveButton("OK", null)
+                .show()
+        }
     }
 
     private fun bezpiecznaNazwa(n: String) =
@@ -437,10 +472,12 @@ class MainActivity : AppCompatActivity() {
                 if (s.status == "gotowe" && s.plikStl.exists()) {
                     dodaj("Wyślij STL", true) { udostepnij(s) }
                     if (Build.VERSION.SDK_INT >= 29) dodaj("Zapisz w Pobranych") { zapiszWPobranych(s) }
+                    if (Build.VERSION.SDK_INT >= 29) dodaj("Zdjęcia do Galerii") { zdjeciaDoGalerii(s) }
                     dodaj("Podgląd 3D") { otworzUrl("/podglad/${s.serwerId}") }
                     dodaj("Licz znowu") { wyslijILicz(s) }
                 } else {
                     dodaj("Wyślij i licz", true) { wyslijILicz(s) }
+                    if (Build.VERSION.SDK_INT >= 29) dodaj("Zdjęcia do Galerii (kabel)") { zdjeciaDoGalerii(s) }
                 }
                 dodaj("Dodaj zdjęcia") { otworzSkaner(s) }
                 dodaj("Usuń") { usun(s) }

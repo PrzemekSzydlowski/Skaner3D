@@ -108,3 +108,41 @@ object Magazyn {
         }
     }
 }
+
+/** Zmniejszanie zdjec: program na PC i tak uzywa max ~2400-3200 px, a pelne zdjecia z telefonu waza ~20 MB. */
+object Zdjecia {
+    const val MAKS_PX = 3200
+    const val JAKOSC = 90
+
+    /** Zmniejsza plik w miejscu (jesli wiekszy niz potrzeba). Zachowuje dane EXIF o ogniskowej. */
+    fun zmniejsz(plik: java.io.File): Boolean {
+        try {
+            if (plik.length() < 4_500_000L) return false
+            val exif = androidx.exifinterface.media.ExifInterface(plik.absolutePath)
+            val tagi = listOf(
+                androidx.exifinterface.media.ExifInterface.TAG_MAKE,
+                androidx.exifinterface.media.ExifInterface.TAG_MODEL,
+                androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH,
+                androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+                androidx.exifinterface.media.ExifInterface.TAG_F_NUMBER,
+                androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION
+            )
+            val wartosci = tagi.associateWith { exif.getAttribute(it) }
+            val bmp = android.graphics.BitmapFactory.decodeFile(plik.absolutePath) ?: return false
+            val skala = MAKS_PX.toFloat() / maxOf(bmp.width, bmp.height)
+            val wyj = if (skala < 1f) android.graphics.Bitmap.createScaledBitmap(
+                bmp, (bmp.width * skala).toInt(), (bmp.height * skala).toInt(), true
+            ) else bmp
+            val tmp = java.io.File(plik.parentFile, plik.name + ".tmp")
+            tmp.outputStream().use { wyj.compress(android.graphics.Bitmap.CompressFormat.JPEG, JAKOSC, it) }
+            if (wyj !== bmp) wyj.recycle()
+            bmp.recycle()
+            val e2 = androidx.exifinterface.media.ExifInterface(tmp.absolutePath)
+            for ((k, v) in wartosci) if (v != null) e2.setAttribute(k, v)
+            e2.saveAttributes()
+            return tmp.renameTo(plik)
+        } catch (e: Throwable) {
+            return false
+        }
+    }
+}
