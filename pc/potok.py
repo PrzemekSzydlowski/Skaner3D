@@ -236,9 +236,12 @@ def wykryj_markery(sciezka, znane=None):
     wynik = {}
     if ids is None:
         return wynik
-    for r, i in zip(rogi, ids.ravel()):
-        if int(i) in (znane if znane is not None else M.SRODKI):
-            wynik[int(i)] = r.reshape(4, 2).astype(np.float64)
+    lista = [int(i) for i in ids.ravel()]
+    for r, i in zip(rogi, lista):
+        if lista.count(i) > 1:
+            continue  # ten sam marker 2x na zdjeciu (np. dwie takie same naklejki) - nie wiadomo ktory jest ktory
+        if i in (znane if znane is not None else M.SRODKI):
+            wynik[i] = r.reshape(4, 2).astype(np.float64)
     return wynik
 
 
@@ -321,6 +324,32 @@ def rozwiaz_kostke(X, bok=None, marker=None):
     if not ids:
         return None
     rogi = {i: np.array([X[(i, r)] for r in range(4)]) for i in ids}
+    # kilka kostek na zdjeciach? grupujemy markery lezace blisko siebie (jedna kostka) i bierzemy najlepsza grupe
+    if len(ids) > 1:
+        kraw = np.mean([np.linalg.norm(np.roll(rogi[i], -1, 0) - rogi[i], axis=1).mean() for i in ids])
+        sr = {i: rogi[i].mean(0) for i in ids}
+        grupy = []
+        for i in ids:
+            for g in grupy:
+                if any(np.linalg.norm(sr[i] - sr[j]) < 2.0 * kraw * bok / marker / 1.5 for j in g):
+                    g.append(i)
+                    break
+            else:
+                grupy.append([i])
+        if len(grupy) > 1:
+            grupy.sort(key=len, reverse=True)
+            wyniki = []
+            for g in grupy:
+                if len(g) < len(grupy[0]):
+                    break
+                r = rozwiaz_kostke({k: v for k, v in X.items() if k[0] in g}, bok, marker)
+                if r is not None:
+                    s_, R_, t_, res_, _ = _dopasuj_odporne(r[0], r[1], r[2])
+                    wyniki.append((float(np.sqrt((res_ ** 2).mean())), r))
+            if wyniki:
+                wynik = min(wyniki, key=lambda w: w[0])[1]
+                wynik[3]["_kostek"] = len(grupy)
+                return wynik
 
     def opis(p4, rozmiar=None):
         c = p4.mean(0)
@@ -395,6 +424,9 @@ def dopasuj_mate(model_dir, obrazy_dir, log, uklad="mata", bok_kostki=None):
             log("Kostka: nie udalo sie odtworzyc polozenia markerow")
             return None
         src, dst, klucze, przyp = r
+        n_kostek = przyp.pop("_kostek", 1)
+        if n_kostek > 1:
+            log(f"Uwaga: na zdjeciach jest {n_kostek} kostek - uzywam tej, ktora najlepiej widac. Wystarczy jedna.")
         sc = ["gora", "+X", "-X", "+Y", "-Y"]
         log("Kostka: " + ", ".join(f"id {i} -> sciana {sc[f]} (obrot {90 * o} st.)" for i, (f, o) in przyp.items()))
     else:
@@ -409,6 +441,11 @@ def dopasuj_mate(model_dir, obrazy_dir, log, uklad="mata", bok_kostki=None):
     markery = sorted({k[0] for k in klucze})
     raport = {"uklad": uklad, "markery": markery, "punkty": int(len(res)),
               "blad_sredni_mm": float(np.sqrt((res ** 2).mean())), "skala": float(s)}
+    # srodki WSZYSTKICH widocznych markerow (takze innych kostek/naklejek) w mm - do wyciecia z wyniku
+    inne = {}
+    for (mid, k), Xp in X.items():
+        inne.setdefault(mid, []).append(Xp)
+    raport["_srodki_markerow"] = [((s * (R @ np.mean(v, 0))) + t).tolist() for v in inne.values() if len(v) >= 2]
     log(f"{nazwa_ukl}: markery {markery}, {len(res)} naroznikow, blad dopasowania {raport['blad_sredni_mm']:.2f} mm")
     if len(markery) < 2:
         log("Uwaga: widoczny tylko 1 marker - skala moze byc mniej dokladna")
@@ -697,7 +734,14 @@ def uruchom(zadanie_dir, ustawienia, postep, anuluj=lambda: False, konfig=None):
             pol, wys_wyc = M.WYCIECIE.get(ukl, (M.NAKLEJKA_BOK / 2 + 4.0, 4.0))
             log(f"Srodek skanu: {p.round(1).tolist()} mm od markerow, promien {zasieg:.0f} mm. Poczatek ukladu (0,0,0) = "
                 + ("srodek spodu kostki" if ukl == "kostka" else "srodek naklejki") + ", Z prostopadle do powierzchni.")
-            w_markerach = lambda W: (np.abs(W[:, 0]) < pol) & (np.abs(W[:, 1]) < pol) & (W[:, 2] < wys_wyc)
+            srodki_mk = np.array(dop[3].pop("_srodki_markerow", []) or np.zeros((0, 3)))
+
+            def w_markerach(W):
+                m = (np.abs(W[:, 0]) < pol) & (np.abs(W[:, 1]) < pol) & (W[:, 2] < wys_wyc)
+                for c in srodki_mk:  # inne kostki/naklejki postawione obok
+                    if ukl == "kostka" or c[2] > 5.0:
+                        m |= (np.hypot(W[:, 0] - c[0], W[:, 1] - c[1]) < M.KOSTKA_BOK * 0.9) & (W[:, 2] < M.KOSTKA_BOK + 3.0)
+                return m
             # wersja z otoczeniem zostaje osobno, glowny wynik = to, co wystaje ponad powierzchnie naklejki
             # dokladna plaszczyzna powierzchni wokol naklejki (papier bywa lekko wygiety)
             pl = S.plaszczyzna_podloza(V, (np.abs(V[:, 2]) < 4.0) & ~w_markerach(V))
