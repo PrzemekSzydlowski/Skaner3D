@@ -45,8 +45,13 @@
 </header>
 <main>
   <div class="narz" id="narzedzia"></div>
-  <div id="upuszczanie">Upuść tu zdjęcia albo film z telefonu, żeby zrobić skan z komputera (lub kliknij)
-    <input type="file" id="pliki" multiple accept="image/*,video/*" hidden></div>
+  <div id="upuszczanie"><b>Zdjęcia przez kabel:</b> w aplikacji naciśnij „Zdjęcia do Galerii (kabel)”, podłącz telefon kablem
+    (tryb: przesyłanie plików), kliknij tutaj i wejdź w <i>Ten komputer → telefon → Pictures → Skaner3D → nazwa skanu</i>,
+    zaznacz wszystko (Ctrl+A) i Otwórz. Możesz też przeciągnąć tu zdjęcia lub film.
+    <div style="margin-top:10px;display:flex;gap:8px;justify-content:center">
+      <button type="button" id="btnPliki">Wybierz zdjęcia</button><button type="button" id="btnFolder">Wybierz cały folder</button></div>
+    <input type="file" id="pliki" multiple accept="image/*,video/*" hidden>
+    <input type="file" id="folder" webkitdirectory multiple hidden></div>
   <div id="lista"></div>
 </main>
 <script>
@@ -117,17 +122,23 @@ async function wyslij(pliki) {
   const s = await (await fetch('/api/zadania', {method:'POST', headers:{'Content-Type':'application/json'},
               body:JSON.stringify({tryb, nazwa: 'Skan z komputera ' + new Date().toLocaleString('pl')})})).json();
   const lista = [...pliki];
+  const info = document.createElement('div'); info.className = 'info'; info.style.margin = '0 0 12px';
+  $('#lista').prepend(info);
   for (let i = 0; i < lista.length; i += 5) {
     const fd = new FormData();
     lista.slice(i, i+5).forEach(f => fd.append('plik', f));
     await fetch(`/api/zadania/${s.id}/zdjecia`, {method:'POST', body:fd});
+    info.textContent = `Wczytuję zdjęcia: ${Math.min(i + 5, lista.length)} / ${lista.length}`;
   }
   await fetch(`/api/zadania/${s.id}/licz`, {method:'POST'});
   odswiez();
 }
 const U = $('#upuszczanie');
-U.onclick = () => $('#pliki').click();
+U.onclick = e => { if (e.target.tagName !== 'BUTTON') $('#pliki').click(); };
+$('#btnPliki').onclick = () => $('#pliki').click();
+$('#btnFolder').onclick = () => $('#folder').click();
 $('#pliki').onchange = e => wyslij(e.target.files);
+$('#folder').onchange = e => wyslij([...e.target.files].filter(f => /\.(jpe?g|png|mp4|mov)$/i.test(f.name)));
 U.ondragover = e => { e.preventDefault(); U.classList.add('nad'); };
 U.ondragleave = () => U.classList.remove('nad');
 U.ondrop = e => { e.preventDefault(); U.classList.remove('nad'); wyslij(e.dataTransfer.files); };
